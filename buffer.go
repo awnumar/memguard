@@ -104,10 +104,11 @@ func NewBufferFromReaderUntil(r io.Reader, delim byte) (*LockedBuffer, error) {
 	// Construct a buffer with a data page that fills an entire memory page.
 	b := NewBuffer(os.Getpagesize())
 
-	// Loop over the buffer a byte at a time.
-	for i := 0; ; i++ {
+	var read int
+	var err error
+	for err == nil {
 		// If we have filled this buffer...
-		if i == b.Size() {
+		if read == b.Size() {
 			// Construct a new buffer that is a page size larger.
 			c := NewBuffer(b.Size() + os.Getpagesize())
 
@@ -120,38 +121,24 @@ func NewBufferFromReaderUntil(r io.Reader, delim byte) (*LockedBuffer, error) {
 		}
 
 		// Attempt to read a single byte.
-		n, err := r.Read(b.Bytes()[i : i+1])
-		if n != 1 { // if we did not read a byte
-			if err == nil { // and there was no error
-				i-- // try again
-				continue
-			}
-			// if instead there was an error, we're done early
-			if i == 0 { // no data read
-				b.Destroy()
-				return newNullBuffer(), err
-			}
-			d := NewBuffer(i)
-			d.Copy(b.Bytes()[:i])
-			d.Freeze()
-			b.Destroy()
-			return d, err
+		var n int
+		n, err = r.Read(b.Bytes()[read : read+1])
+		if n == 1 && b.Bytes()[read] == delim {
+			err = nil
+			break
 		}
-		// we managed to read a byte, check if it was the delimiter
-		// note that errors are ignored in this case where we got data
-		if b.Bytes()[i] == delim {
-			if i == 0 {
-				// if first byte was delimiter, there's no data to return
-				b.Destroy()
-				return newNullBuffer(), nil
-			}
-			d := NewBuffer(i)
-			d.Copy(b.Bytes()[:i])
-			d.Freeze()
-			b.Destroy()
-			return d, nil
-		}
+		read += n
 	}
+
+	if read == 0 {
+		b.Destroy()
+		return newNullBuffer(), err
+	}
+	d := NewBuffer(read)
+	d.Copy(b.Bytes()[:read])
+	d.Freeze()
+	b.Destroy()
+	return d, err
 }
 
 /*

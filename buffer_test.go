@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 	"testing"
+	"testing/iotest"
 	"unsafe"
 )
 
@@ -286,6 +287,32 @@ func TestNewBufferFromReaderUntil(t *testing.T) {
 		t.Error("expected buffer to be immutable")
 	}
 	b.Destroy()
+}
+
+func TestNewBufferFromReaderUntilDataWithError(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		data string
+		err  error
+	}{
+		{"before delimiter", "ab", iotest.ErrTimeout},
+		{"at delimiter", "ab\n", nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := iotest.DataErrReader(iotest.TimeoutReader(bytes.NewBufferString(tt.data)))
+			b, err := NewBufferFromReaderUntil(r, '\n')
+			defer b.Destroy()
+			if err != tt.err {
+				t.Errorf("got error %v, want %v", err, tt.err)
+			}
+			if !b.EqualTo([]byte("ab")) {
+				t.Errorf("got bytes %q, want %q", b.Bytes(), "ab")
+			}
+			if b.IsMutable() {
+				t.Error("expected buffer to be immutable")
+			}
+		})
+	}
 }
 
 type ss struct {
